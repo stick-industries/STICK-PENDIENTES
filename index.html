@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e1f1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pendientes">
+<title>STICK PENDIENTES</title>
+<!--
+  Pendientes del Senor Stick en el celular. Lee y escribe la tabla life.pendientes de Supabase
+  (STICK SUITE); la isla del PC (STICK SHELL, src/isla/nube.inc) mantiene esa tabla igual al archivo
+  de pendientes que lee Claude Code. Una sola pagina, sin dependencias: habla con Supabase por fetch.
+  Entrada: Google (regla del STICK UI SYSTEM). La llave de abajo es la publica del proyecto.
+-->
+<style>
+  :root {
+    --fondo: #1e1f1f; --fondo-2: #252626; --tarjeta: rgba(128,128,128,.10); --borde: rgba(255,255,255,.09);
+    --linea-fuerte: rgba(255,255,255,.18); --texto: #ffffff; --sub: #9c9d9d; --tinta: #ffffff; --sobre-tinta: #000000;
+    --exito: #30d158; --error: #ff453a; --aviso: #ffd60a;
+    --fuente: 'Century Gothic', 'AppleGothic', 'Trebuchet MS', system-ui, -apple-system, sans-serif;
+  }
+  html.light {
+    --fondo: #f4f4f2; --fondo-2: #fafaf9; --tarjeta: rgba(255,255,255,.72); --borde: rgba(21,22,27,.08);
+    --linea-fuerte: rgba(21,22,27,.24); --texto: #15161b; --sub: #6f7583; --tinta: #15161b; --sobre-tinta: #ffffff;
+    --exito: #059669; --error: #e11d48; --aviso: #d97706;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--fondo); color: var(--texto); font-family: var(--fuente); font-size: 14px; }
+  body { min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 14px) 20px calc(env(safe-area-inset-bottom) + 40px); max-width: 640px; margin: 0 auto; }
+  button { font-family: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:active { transform: scale(.97); }
+  .oculto { display: none !important; }
+  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .disco { width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--borde); background: var(--tarjeta); display: grid; place-items: center; transition: transform 140ms; }
+  .derecha { display: flex; gap: 8px; }
+  h1 { font-size: 18px; font-weight: 700; margin: 0; letter-spacing: .04em; text-transform: uppercase; }
+  .rotulo { font-size: .62rem; text-transform: uppercase; letter-spacing: .22em; color: var(--sub); margin: 22px 4px 8px; }
+  .rotulo.hoy { color: var(--aviso); }
+
+  .grupos { display: flex; gap: 6px; overflow-x: auto; margin: 0 -20px 14px; padding: 0 20px 2px; scrollbar-width: none; }
+  .grupos::-webkit-scrollbar { display: none; }
+  .ficha { flex: none; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--borde); background: var(--tarjeta); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .ficha b { font-weight: 400; color: var(--sub); margin-left: 6px; }
+  .ficha.sel { background: var(--tinta); color: var(--sobre-tinta); border-color: var(--tinta); }
+  .ficha.sel b { color: inherit; opacity: .6; }
+
+  form.nuevo { display: flex; gap: 8px; margin-bottom: 4px; }
+  input[type=text] { flex: 1; min-width: 0; font: 600 16px var(--fuente); color: var(--texto); background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 999px; padding: 11px 18px; outline: none; }
+  input[type=text]:focus { border-color: var(--linea-fuerte); }
+  input::placeholder { color: var(--sub); font-weight: 400; }
+  .mas { flex: none; width: 46px; height: 46px; border-radius: 999px; background: var(--tinta); color: var(--sobre-tinta); display: grid; place-items: center; }
+  .mas svg { stroke-width: 2.2; }
+
+  .fila { display: flex; align-items: flex-start; gap: 12px; padding: 13px 14px; margin-bottom: 8px; border-radius: 14px; border: 1px solid var(--borde); background: var(--tarjeta); }
+  .casilla { flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 999px; border: 1.6px solid var(--linea-fuerte); display: grid; place-items: center; }
+  .casilla svg { width: 13px; height: 13px; stroke-width: 2.6; opacity: 0; }
+  .fila.hecho .casilla { background: var(--exito); border-color: var(--exito); color: #fff; }
+  .fila.hecho .casilla svg { opacity: 1; }
+  .cuerpo { flex: 1; min-width: 0; }
+  .texto { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+  .fila.hecho .texto { color: var(--sub); text-decoration: line-through; }
+  .meta { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  .accion { flex: none; width: 30px; height: 30px; display: grid; place-items: center; color: var(--sub); }
+  .accion.on { color: var(--aviso); }
+  .accion.on svg { fill: currentColor; }
+  .vacio { text-align: center; color: var(--sub); padding: 48px 0; }
+  .pie { text-align: center; color: var(--sub); font-size: 10px; letter-spacing: .16em; text-transform: uppercase; margin-top: 28px; }
+  .pie.error { color: var(--error); }
+
+  #entrada { min-height: 78dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; }
+  #entrada h1 { font-size: 30px; }
+  .logo { width: 64px; height: 64px; border-radius: 20px; border: 1px solid var(--borde); background: #1e1f1f; color: #fff; display: grid; place-items: center; }
+  .logo svg { width: 28px; height: 28px; }
+  .caja { width: 100%; max-width: 340px; padding: 32px 28px; border-radius: 14px; border: 1px solid var(--borde); background: var(--tarjeta); }
+  .cta { width: 100%; padding: 14px 22px; border-radius: 999px; background: var(--tinta); color: var(--sobre-tinta); font-size: 14px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  #tema-entrada { position: fixed; top: calc(env(safe-area-inset-top) + 14px); right: 20px; }
+  @media (hover: hover) and (pointer: fine) { .disco:hover, .ficha:hover, .cta:hover { transform: translateY(-1px); } }
+</style>
+</head>
+<body>
+
+<section id="entrada" class="oculto">
+  <button class="disco" id="tema-entrada" aria-label="Cambiar entre modo claro y oscuro"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg></button>
+  <div class="logo"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-4M4 16l2 2 3-4M13 7h7M13 17h7"/></svg></div>
+  <h1>STICK PENDIENTES</h1>
+  <div class="caja">
+    <button class="cta" id="entrar">Entrar con Google</button>
+    <div class="pie" id="aviso-entrada">Solo su cuenta ve sus pendientes</div>
+  </div>
+</section>
+
+<section id="app" class="oculto">
+  <header>
+    <button class="disco" id="recargar" aria-label="Recargar"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></button>
+    <h1>Pendientes</h1>
+    <div class="derecha">
+      <button class="disco" id="tema" aria-label="Cambiar entre modo claro y oscuro"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg></button>
+      <button class="disco" id="salir" aria-label="Cerrar sesi&oacute;n"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/></svg></button>
+    </div>
+  </header>
+  <div class="grupos" id="grupos"></div>
+  <form class="nuevo" id="nuevo" autocomplete="off">
+    <input type="text" id="texto" maxlength="500" placeholder="Nuevo pendiente" enterkeyhint="done">
+    <button class="mas" aria-label="Agregar"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  </form>
+  <div id="lista"></div>
+  <div class="pie" id="estado"></div>
+</section>
+
+<script>
+'use strict';
+// --- datos del proyecto (publicos)
+const URL_SB = 'https://kteqbqdbgopdqjpmoqte.supabase.co';
+const LLAVE = 'sb_publishable_EGNJSPdOJUanVMT808dH2w_x7CHpham';
+const TOPE_HOY = 5;
+const $ = id => document.getElementById(id);
+
+// --- modo claro / oscuro (se recuerda)
+function ponerTema(claro) {
+  document.documentElement.classList.toggle('light', claro);
+  document.querySelector('meta[name=theme-color]').content = claro ? '#f4f4f2' : '#1e1f1f';
+  localStorage.setItem('pend-tema', claro ? 'claro' : 'oscuro');
+}
+ponerTema(localStorage.getItem('pend-tema') === 'claro');
+for (const id of ['tema', 'tema-entrada']) $(id).onclick = () => ponerTema(!document.documentElement.classList.contains('light'));
+
+// --- sesion: Google por Supabase. Se guarda el pase y el de renovacion en este telefono.
+let sesion = JSON.parse(localStorage.getItem('pend-sesion') || 'null');
+function guardarSesion(s) { sesion = s; if (s) localStorage.setItem('pend-sesion', JSON.stringify(s)); else localStorage.removeItem('pend-sesion'); }
+function sesionDe(d) { return { pase: d.access_token, renovar: d.refresh_token, vence: Date.now() + (Number(d.expires_in) || 3600) * 1000 }; }
+(function alVolverDeGoogle() {   // Supabase devuelve el pase en la parte #... de la direccion
+  if (!location.hash.includes('access_token') && !location.hash.includes('error')) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+  if (p.get('access_token')) guardarSesion(sesionDe(Object.fromEntries(p)));
+  else avisoEntrada = p.get('error_description') || 'No se pudo entrar';
+})();
+var avisoEntrada;
+async function pase() {   // el pase vigente; lo renueva si esta por vencer
+  if (!sesion) throw new Error('sin sesion');
+  if (Date.now() < sesion.vence - 60000) return sesion.pase;
+  const r = await fetch(URL_SB + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: LLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: sesion.renovar }) });
+  if (!r.ok) { if (r.status >= 400 && r.status < 500) { guardarSesion(null); mostrar(); } throw new Error('sesion vencida'); }
+  guardarSesion(sesionDe(await r.json()));
+  return sesion.pase;
+}
+$('entrar').onclick = () => { location.href = URL_SB + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(location.origin + location.pathname); };
+$('salir').onclick = async () => {
+  if (!confirm('\u00BFCerrar la sesi\u00F3n en este tel\u00E9fono?')) return;
+  try { await fetch(URL_SB + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: LLAVE, Authorization: 'Bearer ' + await pase() } }); } catch (e) {}
+  guardarSesion(null); items = []; mostrar();
+};
+
+// --- tabla life.pendientes
+async function api(metodo, consulta, cuerpo) {
+  const cab = { apikey: LLAVE, Authorization: 'Bearer ' + await pase(), 'Accept-Profile': 'life', 'Content-Profile': 'life' };
+  if (cuerpo) { cab['Content-Type'] = 'application/json'; cab.Prefer = 'return=representation'; }
+  const r = await fetch(URL_SB + '/rest/v1/pendientes' + consulta, { method: metodo, headers: cab, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+  if (!r.ok) throw new Error((await r.text()).slice(0, 160) || 'error ' + r.status);
+  return r.json();
+}
+let items = [], filtro = '';   // filtro: '' todos, '\u0001' hechos, '\u0002' hoy, '\u0003' sin grupo, o un grupo
+const HECHOS = '\u0001', HOY = '\u0002', SIN = '\u0003';
+
+async function cargar() {
+  estado('Actualizando');
+  try {
+    items = await api('GET', '?select=id,texto,proyecto,fecha,para,hoy,hecho,actualizado&borrado=is.false&order=actualizado.desc&limit=1000');
+    pintar(); estado('Al d\u00EDa \u00B7 ' + new Date().toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }));
+  } catch (e) { estado(navigator.onLine ? e.message : 'Sin conexi\u00F3n', true); }
+}
+function estado(t, mal) { const e = $('estado'); e.textContent = t; e.classList.toggle('error', !!mal); }
+async function cambiar(it, cambios) {   // se ve de inmediato; si la nube falla, se devuelve
+  const antes = { ...it }; Object.assign(it, cambios); pintar();
+  try { await api('PATCH', '?id=eq.' + it.id, cambios); estado('Guardado'); }
+  catch (e) { Object.assign(it, antes); pintar(); estado('No se guard\u00F3: ' + e.message, true); }
+}
+$('nuevo').onsubmit = async ev => {
+  ev.preventDefault();
+  const texto = $('texto').value.trim().replace(/\s+/g, ' '); if (!texto) return;
+  const id = [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const d = new Date(), fecha = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const esGrupo = filtro && ![HECHOS, HOY, SIN].includes(filtro);
+  const it = { id, texto, proyecto: esGrupo ? filtro : '', fecha, para: null, hoy: filtro === HOY && cuantosHoy() < TOPE_HOY, hecho: false };
+  $('texto').value = ''; items.unshift(it); pintar();
+  try { await api('POST', '', it); estado('Guardado'); }
+  catch (e) { items = items.filter(x => x !== it); $('texto').value = texto; pintar(); estado('No se guard\u00F3: ' + e.message, true); }
+};
+const cuantosHoy = () => items.filter(x => x.hoy && !x.hecho).length;
+
+// --- dibujo
+const ICO = {
+  visto: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  estrella: '<svg viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
+  borrar: '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>',
+};
+function nodo(etiqueta, clase, texto) { const n = document.createElement(etiqueta); if (clase) n.className = clase; if (texto != null) n.textContent = texto; return n; }
+function pintar() {
+  const abiertos = items.filter(x => !x.hecho);
+  const grupos = [...new Set(abiertos.map(x => x.proyecto).filter(Boolean))];
+  if (filtro && ![HECHOS, HOY, SIN].includes(filtro) && !grupos.includes(filtro)) grupos.push(filtro);
+  // fichas de grupo
+  const g = $('grupos'); g.textContent = '';
+  const ficha = (rotulo, valor, n) => {
+    const b = nodo('button', 'ficha' + (filtro === valor ? ' sel' : ''), rotulo);
+    if (n != null) b.appendChild(nodo('b', '', n));
+    b.onclick = () => { filtro = valor; pintar(); };
+    g.appendChild(b);
+  };
+  ficha('Hoy', HOY, cuantosHoy()); ficha('Todos', '', abiertos.length);
+  const sin = abiertos.filter(x => !x.proyecto).length; if (sin) ficha('Sin grupo', SIN, sin);
+  for (const p of grupos) ficha(p, p, abiertos.filter(x => x.proyecto === p).length);
+  ficha('Hechos', HECHOS);
+  // lista
+  const l = $('lista'); l.textContent = '';
+  const ver = filtro === HECHOS ? items.filter(x => x.hecho).slice(0, 60)
+    : abiertos.filter(x => filtro === '' || (filtro === HOY ? x.hoy : filtro === SIN ? !x.proyecto : x.proyecto === filtro));
+  $('nuevo').classList.toggle('oculto', filtro === HECHOS);
+  if (!ver.length) { l.appendChild(nodo('div', 'vacio', filtro === HOY ? 'Marque con la estrella lo que va a hacer hoy' : filtro === HECHOS ? 'Nada hecho todav\u00EDa' : 'Sin pendientes')); return; }
+  const fila = (it, conProyecto) => {
+    const f = nodo('div', 'fila' + (it.hecho ? ' hecho' : ''));
+    const c = nodo('button', 'casilla'); c.innerHTML = ICO.visto; c.setAttribute('aria-label', it.hecho ? 'Marcar como pendiente' : 'Marcar como hecho');
+    c.onclick = () => cambiar(it, { hecho: !it.hecho, hoy: false });
+    const cu = nodo('div', 'cuerpo'); cu.appendChild(nodo('div', 'texto', it.texto));
+    const meta = [conProyecto && it.proyecto, it.para && !it.hecho && 'para ' + it.para].filter(Boolean).join(' \u00B7 ');
+    if (meta) cu.appendChild(nodo('div', 'meta', meta));
+    f.append(c, cu);
+    if (!it.hecho) {
+      const e = nodo('button', 'accion' + (it.hoy ? ' on' : '')); e.innerHTML = ICO.estrella; e.setAttribute('aria-label', it.hoy ? 'Quitar de hoy' : 'Marcar para hoy');
+      e.onclick = () => { if (!it.hoy && cuantosHoy() >= TOPE_HOY) { estado('Hoy ya tiene ' + TOPE_HOY, true); return; } cambiar(it, { hoy: !it.hoy }); };
+      f.appendChild(e);
+    }
+    const b = nodo('button', 'accion'); b.innerHTML = ICO.borrar; b.setAttribute('aria-label', 'Borrar');
+    b.onclick = async () => {
+      if (!confirm('\u00BFBorrar \u201C' + it.texto.slice(0, 60) + '\u201D?')) return;
+      const k = items.indexOf(it); items.splice(k, 1); pintar();
+      try { await api('PATCH', '?id=eq.' + it.id, { borrado: true }); estado('Borrado'); }
+      catch (err) { items.splice(k, 0, it); pintar(); estado('No se borr\u00F3: ' + err.message, true); }
+    };
+    f.appendChild(b); l.appendChild(f);
+  };
+  if (filtro !== '') { for (const it of ver) fila(it, filtro === HOY || filtro === HECHOS); return; }
+  const seccion = (titulo, lista, hoy) => { if (!lista.length) return; l.appendChild(nodo('div', 'rotulo' + (hoy ? ' hoy' : ''), titulo)); for (const it of lista) fila(it, hoy); };
+  seccion('Hoy', ver.filter(x => x.hoy), true);
+  for (const p of grupos) seccion(p, ver.filter(x => !x.hoy && x.proyecto === p));
+  seccion('Sin grupo', ver.filter(x => !x.hoy && !x.proyecto));
+}
+
+function mostrar() {
+  $('entrada').classList.toggle('oculto', !!sesion); $('app').classList.toggle('oculto', !sesion);
+  if (avisoEntrada) { $('aviso-entrada').textContent = avisoEntrada; $('aviso-entrada').classList.add('error'); }
+  if (sesion) cargar();
+}
+$('recargar').onclick = cargar;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && sesion) cargar(); });   // al volver a la pagina
+mostrar();
+</script>
+</body>
+</html>
