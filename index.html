@@ -163,6 +163,20 @@
   .pie { margin-top: 14px; color: var(--error); font-size: 12px; line-height: 1.5; }
   @media (min-width: 768px) { #entrada { padding: 48px 64px; } .centro .cta { width: 264px; height: 50px; font-size: 15px; } }
   @media (hover: hover) and (pointer: fine) { .ficha:hover, .cta:hover, .accion:hover { transform: translateY(-1px); } .control:hover { color: var(--texto); } }
+
+  /* --- vista de iPad y computador (STICK UI SYSTEM §5.5). El celular no cambia. Desde 768 px la pagina
+     llega a 1440 px, los grupos dejan de deslizarse (se ven todos) y en «Todos» cada grupo es una
+     tarjeta, como en Keep: dos columnas, tres desde 1280 px. Con un grupo elegido, la lista sola
+     no pasa de 760 px (nunca una fila estirada a todo el ancho). */
+  @media (min-width: 768px) {
+    body { max-width: 1440px; padding-left: 32px; padding-right: 32px; }
+    .grupos { flex-wrap: wrap; overflow: visible; margin: 0 0 6px; padding: 0; }
+    #lista { max-width: 760px; }
+    #lista.varios { max-width: none; column-count: 2; column-gap: 20px; margin-top: 22px; }
+    .grupo-col { break-inside: avoid; padding-bottom: 22px; }
+    .grupo-col .rotulo { margin-top: 0; }
+  }
+  @media (min-width: 1280px) { #lista.varios { column-count: 3; } }
 </style>
 </head>
 <body>
@@ -529,6 +543,7 @@ function pintar() {
   $('destino').textContent = grupoNuevo() || 'Sin grupo';
   // lista
   const l = $('lista'); l.textContent = '';
+  l.classList.remove('varios');
   const ver = filtro === HECHOS ? items.filter(x => x.hecho).slice(0, 60)
     : ab.filter(x => filtro === '' || (filtro === HOY ? x.hoy : filtro === SIN ? !x.proyecto : x.proyecto === filtro));
   if (!ver.length) {
@@ -538,10 +553,12 @@ function pintar() {
   }
   const bloque = (titulo, lista, opciones) => {
     if (!lista.length) return;
-    if (titulo) { const r = nodo('div', 'rotulo' + (opciones.hoy ? ' hoy' : '')); r.append(nodo('span', '', titulo), nodo('span', '', lista.length)); l.appendChild(r); }
-    const b = nodo('div', 'bloque'); for (const it of lista) b.appendChild(fila(it, opciones.conProyecto)); l.appendChild(b);
+    const caja = filtro === '' ? l.appendChild(nodo('div', 'grupo-col')) : l;   // en «Todos», una tarjeta por grupo (§5.5)
+    if (titulo) { const r = nodo('div', 'rotulo' + (opciones.hoy ? ' hoy' : '')); r.append(nodo('span', '', titulo), nodo('span', '', lista.length)); caja.appendChild(r); }
+    const b = nodo('div', 'bloque'); for (const it of lista) b.appendChild(fila(it, opciones.conProyecto)); caja.appendChild(b);
   };
   if (filtro !== '') { bloque('', ver, { conProyecto: filtro === HOY || filtro === HECHOS }); return; }
+  l.classList.add('varios');
   bloque('Hoy', ver.filter(x => x.hoy), { hoy: true, conProyecto: true });
   for (const p of gs) bloque(p, ver.filter(x => !x.hoy && x.proyecto === p), {});
   bloque('Sin grupo', ver.filter(x => !x.hoy && !x.proyecto), {});
