@@ -16,6 +16,8 @@
   (STICK SUITE); la isla del PC (STICK SHELL, src/isla/nube.inc) mantiene esa tabla igual al archivo
   de pendientes que lee Claude Code. Una sola pagina, sin dependencias: habla con Supabase por fetch.
   Entrada: Google (regla del STICK UI SYSTEM). La llave de abajo es la publica del proyecto.
+  v3 (2026-12-22): grupos en la nube (life.pendientes_grupos): orden, importancia (alta, media, baja)
+  y borrar, iguales aqui y en la isla. Si esa tabla aun no existe, la pagina funciona como la v2.
   v2 (2026-12-21): logo, lista por grupos en una tarjeta por grupo, acciones al tocar la fila,
   barra para anotar abajo y grupos que se crean desde aqui.
 -->
@@ -69,6 +71,28 @@
   /* --- lista: un rotulo y una tarjeta por grupo; dentro, filas separadas por una linea */
   .rotulo { display: flex; justify-content: space-between; font-size: .64rem; text-transform: uppercase; letter-spacing: .2em; color: var(--sub); margin: 22px 6px 9px; }
   .rotulo.hoy { color: var(--aviso); }
+  .rotulo > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .rotulo > span:last-child { flex: none; margin-left: 12px; }
+
+  /* --- importancia de un grupo: tres barras (alta tres llenas, media dos, baja una) */
+  .barras { width: 13px; height: 12px; stroke: none; fill: var(--linea-fuerte); flex: none; }
+  .barras.i1 .si { fill: var(--error); } .barras.i2 .si { fill: var(--aviso); } .barras.i3 .si { fill: var(--sub); }
+  .importancia { position: relative; display: inline-flex; align-items: center; gap: 7px; margin-left: 10px; vertical-align: -2px; font-size: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--texto); }
+  .importancia::after { content: ''; position: absolute; inset: -16px -10px; } /* 44px tactiles */
+  .ficha .barras { margin-right: 7px; vertical-align: -1px; }
+  .ficha.sel .barras { fill: color-mix(in srgb, var(--sobre-tinta) 25%, transparent); }
+  .ficha.sel .barras .si { fill: var(--sobre-tinta); }
+  .importancias { margin-top: 8px; }
+
+  /* --- hoja de grupos: ordenar, importancia y borrar */
+  .orden { display: flex; align-items: center; gap: 4px; min-height: 52px; margin: 0 0 8px; padding: 0 4px 0 2px; border-radius: var(--v-radio); background: var(--fondo-2); border: 1px solid var(--borde); }
+  .orden.lleva { position: relative; z-index: 2; border-color: var(--linea-fuerte); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+  .orden button { flex: none; height: 44px; min-width: 40px; display: grid; place-items: center; color: var(--sub); }
+  .orden .asa { touch-action: none; cursor: grab; }
+  .orden .nombre { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; padding: 8px 0; }
+  .orden .nombre b { font-weight: 400; color: var(--sub); margin-left: 8px; }
+  .orden .nivel { display: inline-flex; align-items: center; gap: 7px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--texto); }
+  .orden .nivel.sin { color: var(--sub); font-weight: 400; }
   .bloque { border-radius: 14px; border: 1px solid var(--borde); background: var(--tarjeta); overflow: hidden; }
   .fila + .fila { border-top: 1px solid var(--linea); }
   .linea { display: flex; align-items: flex-start; gap: 12px; padding: 14px 14px 14px 12px; }
@@ -194,12 +218,14 @@
   <header>
     <svg class="flecha" viewBox="0 0 1600 542" role="img" aria-label="STICK INDUSTRIES"><path d="M0 69.4C320 1.6 672 0 992 0L1600 0L878.2 541.8L1412.8 70L0 70Z"/></svg>
     <div class="controles">
+      <button class="control oculto" id="ver-grupos" aria-label="Ordenar y borrar grupos" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
       <button class="control" id="recargar" aria-label="Recargar"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></button>
       <button class="avatar" id="ajustes" aria-label="Ajustes" aria-haspopup="dialog"></button>
     </div>
   </header>
   <div class="titulo"><h1>Pendientes</h1><p id="estado">&nbsp;</p></div>
   <div class="grupos" id="grupos"></div>
+  <div class="grupos importancias oculto" id="importancias" role="group" aria-label="Filtrar por importancia"></div>
   <div id="lista"></div>
   <div class="barra" id="barra">
     <form id="nuevo" autocomplete="off">
@@ -374,7 +400,7 @@ async function pase() {   // el pase vigente; lo renueva si esta por vencer
 $('entrar').onclick = () => { location.href = URL_SB + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(location.origin + location.pathname); };
 async function salir() {
   try { await fetch(URL_SB + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: LLAVE, Authorization: 'Bearer ' + await pase() } }); } catch (e) {}
-  guardarSesion(null); items = []; mostrar();
+  guardarSesion(null); items = []; nube = null; mostrar();
 }
 
 // --- quien entro: nombre, correo y foto de Google vienen dentro del mismo pase
@@ -400,32 +426,69 @@ $('ajustes').onclick = () => {
   h.fila(h.bloque(), { texto: 'Cerrar sesi\u00F3n', peligro: true, alTocar: () => { h.cerrar(); salir(); } });
 };
 
-// --- tabla life.pendientes
-async function api(metodo, consulta, cuerpo) {
+// --- tablas life.pendientes y life.pendientes_grupos
+async function api(metodo, consulta, cuerpo, tabla, extra) {
   const cab = { apikey: LLAVE, Authorization: 'Bearer ' + await pase(), 'Accept-Profile': 'life', 'Content-Profile': 'life' };
-  if (cuerpo) { cab['Content-Type'] = 'application/json'; cab.Prefer = 'return=representation'; }
-  const r = await fetch(URL_SB + '/rest/v1/pendientes' + consulta, { method: metodo, headers: cab, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
-  if (!r.ok) throw new Error((await r.text()).slice(0, 160) || 'error ' + r.status);
+  if (cuerpo) { cab['Content-Type'] = 'application/json'; cab.Prefer = 'return=representation' + (extra ? ',' + extra : ''); }
+  const r = await fetch(URL_SB + '/rest/v1/' + (tabla || 'pendientes') + consulta, { method: metodo, headers: cab, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+  if (!r.ok) { const e = new Error((await r.text()).slice(0, 160) || 'error ' + r.status); e.estado = r.status; throw e; }
   return r.json();
 }
-const HECHOS = '\u0001', HOY = '\u0002', SIN = '\u0003';
-let items = [], filtro = '';   // filtro: '' todos, HECHOS, HOY, SIN, o el nombre de un grupo
+const HECHOS = '\u0001', HOY = '\u0002', SIN = '\u0003', IMP = ['', '\u0004', '\u0005', '\u0006'];   // IMP: filtros alta, media, baja
+const NIVELES = ['', 'alta', 'media', 'baja'], NOMBRES = ['Sin importancia', 'Alta', 'Media', 'Baja'];
+let items = [], filtro = '';   // filtro: '' todos, HECHOS, HOY, SIN, IMP[n], o el nombre de un grupo
+let nube = null;               // grupos guardados en la nube, en orden: [{ nombre, imp }]; null si la tabla aun no existe
 let abierta = '';              // id de la fila con sus acciones a la vista
 let destino = '';              // grupo del pendiente nuevo cuando se mira "Todos" u "Hoy"
-// Grupos creados aqui que todavia no tienen pendientes: se recuerdan en este telefono.
+// Antes de la tabla de grupos, los creados aqui sin pendientes se recordaban en este telefono (al existir, suben).
 let mios = JSON.parse(localStorage.getItem('pend-grupos') || '[]');
-const esGrupo = f => f && ![HECHOS, HOY, SIN].includes(f);
+const esGrupo = f => !!f && ![HECHOS, HOY, SIN, ...IMP].includes(f);
+const nivelFiltro = () => Math.max(0, IMP.indexOf(filtro));
+const impDe = n => { const g = nube && nube.find(x => x.nombre === n); return g ? g.imp : 0; };
 const abiertos = () => items.filter(x => !x.hecho);
 const cuantosHoy = () => items.filter(x => x.hoy && !x.hecho).length;
 function grupos() {
-  const g = [...new Set(abiertos().map(x => x.proyecto).filter(Boolean))];
+  const g = [...new Set([...(nube || []).map(x => x.nombre), ...abiertos().map(x => x.proyecto).filter(Boolean)])];
   for (const m of mios) if (!g.some(x => x.toLowerCase() === m.toLowerCase())) g.push(m);
   return g;
 }
 function crearGrupo(nombre) {   // devuelve el nombre que queda (el existente si ya habia uno igual)
-  nombre = nombre.trim().replace(/\s+/g, ' ').slice(0, 60); if (!nombre) return '';
+  nombre = nombre.replace(/[|\u00B7\u0000-\u001f]/g, ' ').trim().replace(/\s+/g, ' ').slice(0, 60).trim(); if (!nombre) return '';
   const ya = grupos().find(x => x.toLowerCase() === nombre.toLowerCase()); if (ya) return ya;
+  if (nube) { guardarOrden([...grupos(), nombre]); return nombre; }
   mios.push(nombre); localStorage.setItem('pend-grupos', JSON.stringify(mios)); return nombre;
+}
+// --- grupos en la nube. Se ve de inmediato; si la nube falla, se vuelve a leer lo que hay alla.
+async function subirGrupos(filas) {
+  if (!filas.length) return;
+  try { await api('POST', '?on_conflict=user_id,nombre', filas, 'pendientes_grupos', 'resolution=merge-duplicates'); }
+  catch (e) { await cargar(); estado('No se guard\u00F3: ' + e.message, true); }
+}
+function guardarOrden(nombres) {
+  nube = nombres.map(n => ({ nombre: n, imp: impDe(n) }));
+  return subirGrupos(nombres.map((nombre, orden) => ({ nombre, orden, borrado: false })));
+}
+const porSubir = new Map();   // importancias tocadas que aun no suben (varios toques seguidos, un solo envio)
+let relojImp = 0;
+function cambiarImp(n) {   // ninguna -> alta -> media -> baja -> ninguna
+  if (!nube.some(x => x.nombre === n)) guardarOrden(grupos());   // un grupo que solo estaba en los pendientes queda guardado
+  const g = nube.find(x => x.nombre === n); g.imp = (g.imp + 1) % 4; porSubir.set(n, g.imp);
+  clearTimeout(relojImp); relojImp = setTimeout(subirImp, 700);
+}
+function subirImp() {
+  clearTimeout(relojImp);
+  const filas = [...porSubir].map(([nombre, i]) => ({ nombre, importancia: NIVELES[i] })); porSubir.clear(); return subirGrupos(filas);
+}
+async function borrarGrupo(n) {
+  const suyos = abiertos().filter(x => x.proyecto === n).length;
+  if (!await STICK.confirmar({ titulo: 'Borrar el grupo \u00AB' + n + '\u00BB', boton: 'Borrar grupo',
+    texto: !suyos ? 'El grupo est\u00E1 vac\u00EDo.' : suyos === 1 ? 'Su pendiente pasa a \u00ABSin grupo\u00BB. No se borra.' : 'Sus ' + suyos + ' pendientes pasan a \u00ABSin grupo\u00BB. No se borra ninguno.' })) return;
+  porSubir.delete(n);
+  try {   // primero los pendientes: si algo falla a medias, no queda ninguno perdido
+    await api('PATCH', '?hecho=is.false&borrado=is.false&proyecto=eq.' + encodeURIComponent(n), { proyecto: '' });
+    await api('POST', '?on_conflict=user_id,nombre', [{ nombre: n, borrado: true, importancia: '' }], 'pendientes_grupos', 'resolution=merge-duplicates');
+    await cargar();
+  } catch (e) { await cargar(); estado('No se borr\u00F3: ' + e.message, true); }
 }
 
 function estado(t, mal) { const e = $('estado'); e.textContent = t; e.classList.toggle('error', !!mal); }
@@ -436,7 +499,19 @@ function resumen() {
 async function cargar() {
   estado('Actualizando\u2026');
   try {
-    items = await api('GET', '?select=id,texto,proyecto,fecha,para,hoy,hecho,actualizado&borrado=is.false&order=actualizado.desc&limit=1000');
+    const [lista, gs] = await Promise.all([
+      api('GET', '?select=id,texto,proyecto,fecha,para,hoy,hecho,actualizado&borrado=is.false&order=actualizado.desc&limit=1000'),
+      api('GET', '?select=nombre,importancia&borrado=is.false&order=orden,nombre', null, 'pendientes_grupos').catch(e => { if (e.estado === 404) return null; throw e; }),
+    ]);
+    items = lista; nube = gs && gs.map(g => ({ nombre: g.nombre, imp: Math.max(0, NIVELES.indexOf(g.importancia)) }));
+    if (nube) {
+      for (const [n, i] of porSubir) { const g = nube.find(x => x.nombre === n); if (g) g.imp = i; }
+      if (mios.length) {   // los que solo recordaba este telefono suben una vez
+        const nuevos = mios.filter(m => !nube.some(x => x.nombre.toLowerCase() === m.toLowerCase()));
+        if (nuevos.length) await api('POST', '?on_conflict=user_id,nombre', nuevos.map((nombre, i) => ({ nombre, orden: nube.length + i })), 'pendientes_grupos', 'resolution=ignore-duplicates');
+        nube.push(...nuevos.map(nombre => ({ nombre, imp: 0 }))); mios = []; localStorage.removeItem('pend-grupos');
+      }
+    }
     pintar(); estado(resumen());
   } catch (e) { estado(navigator.onLine ? e.message : 'Sin conexi\u00F3n', true); }
 }
@@ -481,8 +556,51 @@ function hojaTexto(titulo, valor, marcador, boton, alGuardar) {
   const h = STICK.hoja(titulo); campoHoja(h, h.cuerpo, valor, marcador, boton, alGuardar).focus();
 }
 
+// --- hoja de grupos: arrastrar para ordenar, tocar las barras para la importancia, y borrar
+function hojaOrdenar() {
+  const h = STICK.hoja('Grupos'), lista = nodo('div'); h.cuerpo.append(lista);
+  const orden = () => [...lista.children].map(f => f.dataset.grupo);
+  const guardar = () => { if (orden().join('\n') === grupos().join('\n')) return; guardarOrden(orden()); pintar(); };
+  for (const n of grupos()) {
+    const f = nodo('div', 'orden'); f.dataset.grupo = n;
+    const asa = nodo('button', 'asa'); asa.type = 'button'; asa.innerHTML = ICO.asa; asa.setAttribute('aria-label', 'Mover ' + n + ' (flechas arriba y abajo)');
+    const nom = nodo('div', 'nombre', n); nom.append(nodo('b', '', abiertos().filter(x => x.proyecto === n).length));
+    const niv = nodo('button', 'nivel'); niv.type = 'button';
+    const verNivel = () => { const i = impDe(n); niv.className = 'nivel' + (i ? '' : ' sin'); niv.innerHTML = barras(i); niv.append(nodo('span', '', i ? NOMBRES[i] : 'Marcar')); niv.setAttribute('aria-label', 'Importancia de ' + n + ': ' + NOMBRES[i]); };
+    verNivel(); niv.onclick = () => { cambiarImp(n); verNivel(); pintar(); };
+    const bor = nodo('button'); bor.type = 'button'; bor.innerHTML = ICO.borrar; bor.setAttribute('aria-label', 'Borrar el grupo ' + n);
+    bor.onclick = async () => { await borrarGrupo(n); if (grupos().length) hojaOrdenar(); };
+    f.append(asa, nom, niv, bor); lista.append(f);
+    asa.onkeydown = e => {
+      const v = e.key === 'ArrowUp' ? f.previousElementSibling : e.key === 'ArrowDown' ? f.nextElementSibling : null; if (!v) return;
+      e.preventDefault(); if (e.key === 'ArrowUp') f.after(v); else f.before(v); guardar();
+    };
+    // Arrastre: la fila sigue al dedo y cambia de puesto al pasar la mitad de la vecina. En la pagina se
+    // mueve la vecina, no la fila que se lleva: si se moviera esa, el navegador soltaria el dedo.
+    let y0 = null, ultY = 0, cuadro = 0;
+    const mover = () => {
+      f.style.transform = '';
+      for (let v; (v = f.previousElementSibling) && ultY - y0 < -v.offsetHeight / 2 - 4;) { const a = f.offsetTop; f.after(v); y0 -= a - f.offsetTop; }
+      for (let v; (v = f.nextElementSibling) && ultY - y0 > v.offsetHeight / 2 + 4;) { const a = f.offsetTop; f.before(v); y0 += f.offsetTop - a; }
+      f.style.transform = 'translateY(' + (ultY - y0) + 'px)';
+    };
+    const rodar = () => {   // cerca de un borde de la hoja, la lista se desliza sola
+      const r = h.cuerpo.getBoundingClientRect(), d = ultY < r.top + 36 ? -7 : ultY > r.bottom - 36 ? 7 : 0, a = h.cuerpo.scrollTop;
+      if (d) { h.cuerpo.scrollTop += d; y0 -= h.cuerpo.scrollTop - a; mover(); }
+      cuadro = requestAnimationFrame(rodar);
+    };
+    asa.onpointerdown = e => { if (e.button) return; y0 = ultY = e.clientY; f.classList.add('lleva'); cuadro = requestAnimationFrame(rodar); asa.setPointerCapture(e.pointerId); };
+    asa.onpointermove = e => { if (y0 === null) return; ultY = e.clientY; mover(); };
+    asa.onpointerup = asa.onpointercancel = () => { if (y0 === null) return; y0 = null; cancelAnimationFrame(cuadro); f.style.transform = ''; f.classList.remove('lleva'); guardar(); };
+  }
+  h.cuerpo.append(nodo('p', 'hoja-texto', 'Arrastre de las tres l\u00EDneas para ordenar. Toque las barras para cambiar la importancia. El orden es el mismo en la isla del PC.'));
+}
+$('ver-grupos').onclick = hojaOrdenar;
+
 // --- dibujo
+const barras = n => '<svg class="barras i' + n + '" viewBox="0 0 13 12" aria-hidden="true">' + [0, 1, 2].map(k => '<rect' + (n && k < 4 - n ? ' class="si"' : '') + ' x="' + k * 5 + '" y="' + (8 - k * 4) + '" width="3" height="' + (4 + k * 4) + '" rx="1"/>').join('') + '</svg>';
 const ICO = {
+  asa: '<svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg>',
   visto: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   estrella: '<svg viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
   grupo: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
@@ -524,13 +642,19 @@ function pintar() {
   if (esGrupo(filtro) && !gs.includes(filtro)) filtro = '';
   if (destino && !gs.includes(destino)) destino = '';
   // fichas de grupo
-  const g = $('grupos'); g.textContent = '';
-  const ficha = (rotulo, valor, n) => {
+  $('ver-grupos').classList.toggle('oculto', !nube || !gs.length);
+  const usados = [1, 2, 3].filter(i => gs.some(p => impDe(p) === i));
+  if (nivelFiltro() && !usados.includes(nivelFiltro())) filtro = '';
+  let g = $('importancias'); g.textContent = ''; g.classList.toggle('oculto', !usados.length);
+  const ficha = (rotulo, valor, n, imp) => {
     const b = nodo('button', 'ficha' + (filtro === valor ? ' sel' : ''), rotulo);
+    if (imp) b.insertAdjacentHTML('afterbegin', barras(imp));
     if (n != null) b.appendChild(nodo('b', '', n));
-    b.onclick = () => { filtro = valor; abierta = ''; pintar(); };
+    b.onclick = () => { filtro = imp && filtro === valor ? '' : valor; abierta = ''; pintar(); };
     g.appendChild(b);
   };
+  for (const i of usados) ficha(NOMBRES[i], IMP[i], ab.filter(x => impDe(x.proyecto) === i).length, i);
+  g = $('grupos'); g.textContent = '';
   ficha('Todos', '', ab.length); ficha('Hoy', HOY, cuantosHoy());
   const mas = nodo('button', 'ficha mas', '+  Grupo');   // a la vista, sin tener que deslizar
   mas.onclick = () => hojaTexto('Grupo nuevo', '', 'Nombre del grupo', 'Crear', v => { filtro = crearGrupo(v); abierta = ''; pintar(); $('texto').focus(); });
@@ -545,23 +669,36 @@ function pintar() {
   const l = $('lista'); l.textContent = '';
   l.classList.remove('varios');
   const ver = filtro === HECHOS ? items.filter(x => x.hecho).slice(0, 60)
-    : ab.filter(x => filtro === '' || (filtro === HOY ? x.hoy : filtro === SIN ? !x.proyecto : x.proyecto === filtro));
+    : ab.filter(x => filtro === '' || (nivelFiltro() ? impDe(x.proyecto) === nivelFiltro() : false) || (filtro === HOY ? x.hoy : filtro === SIN ? !x.proyecto : x.proyecto === filtro));
   if (!ver.length) {
     l.appendChild(nodo('div', 'vacio', filtro === HOY ? 'Toque un pendiente y elija Hoy para tenerlo aqu\u00ED'
       : filtro === HECHOS ? 'Nada hecho todav\u00EDa' : esGrupo(filtro) ? 'Grupo vac\u00EDo. Anote abajo su primer pendiente.' : 'Sin pendientes'));
+    if (esGrupo(filtro) && nube) l.prepend(rotulo(filtro, 0, {}));
     return;
   }
+  const varios = filtro === '' || nivelFiltro() > 0;
   const bloque = (titulo, lista, opciones) => {
     if (!lista.length) return;
-    const caja = filtro === '' ? l.appendChild(nodo('div', 'grupo-col')) : l;   // en «Todos», una tarjeta por grupo (§5.5)
-    if (titulo) { const r = nodo('div', 'rotulo' + (opciones.hoy ? ' hoy' : '')); r.append(nodo('span', '', titulo), nodo('span', '', lista.length)); caja.appendChild(r); }
+    const caja = varios ? l.appendChild(nodo('div', 'grupo-col')) : l;   // en «Todos», una tarjeta por grupo (§5.5)
+    if (titulo) caja.appendChild(rotulo(titulo, lista.length, opciones));
     const b = nodo('div', 'bloque'); for (const it of lista) b.appendChild(fila(it, opciones.conProyecto)); caja.appendChild(b);
   };
-  if (filtro !== '') { bloque('', ver, { conProyecto: filtro === HOY || filtro === HECHOS }); return; }
+  if (!varios) { bloque(esGrupo(filtro) && nube ? filtro : '', ver, { conProyecto: filtro === HOY || filtro === HECHOS }); return; }
   l.classList.add('varios');
   bloque('Hoy', ver.filter(x => x.hoy), { hoy: true, conProyecto: true });
   for (const p of gs) bloque(p, ver.filter(x => !x.hoy && x.proyecto === p), {});
-  bloque('Sin grupo', ver.filter(x => !x.hoy && !x.proyecto), {});
+  bloque('Sin grupo', ver.filter(x => !x.hoy && !x.proyecto), { sin: true });
+}
+function rotulo(titulo, cuantos, opciones) {   // titulo de una tarjeta; en un grupo, las barras de importancia (tocarlas la cambia)
+  const r = nodo('div', 'rotulo' + (opciones.hoy ? ' hoy' : '')), t = nodo('span', '', titulo);
+  if (nube && !opciones.hoy && !opciones.sin) {
+    const i = impDe(titulo), b = nodo('button', 'importancia'); b.type = 'button'; b.innerHTML = barras(i);
+    if (i) b.append(nodo('span', '', NOMBRES[i]));
+    b.setAttribute('aria-label', 'Importancia de ' + titulo + ': ' + NOMBRES[i] + '. Toque para cambiarla');
+    b.onclick = () => { cambiarImp(titulo); pintar(); estado('Importancia de ' + titulo + ': ' + NOMBRES[impDe(titulo)].toLowerCase()); };
+    t.append(b);
+  }
+  r.append(t, nodo('span', '', cuantos)); return r;
 }
 
 function mostrar() {
