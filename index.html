@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#1e1f1f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,6 +16,7 @@
   (STICK SUITE); la isla del PC (STICK SHELL, src/isla/nube.inc) mantiene esa tabla igual al archivo
   de pendientes que lee Claude Code. Una sola pagina, sin dependencias: habla con Supabase por fetch.
   Entrada: Google (regla del STICK UI SYSTEM). La llave de abajo es la publica del proyecto.
+  v5 (2026-12-23): anti-zoom del STICK UI SYSTEM §19.3 (meta viewport, CSS global y guardia de gestos).
   v4 (2026-12-23): los grupos se acomodan solos por importancia (alta, media, baja y sin marcar); ya no
   hay botones de filtro Alta / Media / Baja. Arrastrar ordena dentro de un mismo nivel.
   v3 (2026-12-22): grupos en la nube (life.pendientes_grupos): orden, importancia (alta, media, baja)
@@ -23,6 +24,50 @@
   v2 (2026-12-21): logo, lista por grupos en una tarjeta por grupo, acciones al tocar la fila,
   barra para anotar abajo y grupos que se crean desde aqui.
 -->
+<!-- Anti-zoom (STICK UI SYSTEM §19.3): la guardia de gestos, copiada literal. Va con el meta viewport de
+     arriba y con el CSS global (html y campos de formulario). Las tres piezas son obligatorias. -->
+<script>
+  (function () {
+    var stop = function (e) { e.preventDefault(); };
+
+    /* 1. Escritorio: pinch de trackpad y Ctrl+rueda llegan como 'wheel'. */
+    document.addEventListener('wheel', function (e) {
+      if (e.ctrlKey) e.preventDefault();
+    }, { passive: false });
+
+    /* 2. Safari (iOS y macOS): eventos propietarios del pinch. */
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (t) {
+      document.addEventListener(t, stop, { passive: false });
+    });
+
+    /* 3. iPhone: el pinch real son dos dedos. Cortarlo aqui es lo unico
+          que de verdad frena el zoom en Safari movil. */
+    document.addEventListener('touchstart', function (e) {
+      if (e.touches.length > 1) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('touchmove', function (e) {
+      if (e.touches.length > 1) e.preventDefault();
+    }, { passive: false });
+
+    /* 4. iPhone: doble toque para hacer zoom. Se anula solo si los dos
+          toques caen en el mismo punto (<30px) y en menos de 300ms — asi
+          dos toques rapidos en botones distintos NO se pierden. */
+    var tPrev = 0, xPrev = 0, yPrev = 0;
+    document.addEventListener('touchend', function (e) {
+      var t = e.changedTouches[0];
+      if (!t) return;
+      if (e.timeStamp - tPrev <= 300 &&
+          Math.abs(t.clientX - xPrev) < 30 &&
+          Math.abs(t.clientY - yPrev) < 30) e.preventDefault();
+      tPrev = e.timeStamp; xPrev = t.clientX; yPrev = t.clientY;
+    }, { passive: false });
+
+    /* 5. Atajo de teclado. El navegador lo reserva y no siempre cede. */
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '_', '0'].indexOf(e.key) !== -1) e.preventDefault();
+    }, { passive: false });
+  })();
+</script>
 <style>
   :root {
     --fondo: #1e1f1f; --fondo-2: #252626; --tarjeta: rgba(128,128,128,.10); --borde: rgba(255,255,255,.09);
@@ -39,6 +84,10 @@
     --tinta: #15161b; --sobre-tinta: #ffffff; --exito: #059669; --error: #e11d48; --aviso: #d97706; --v-solido: linear-gradient(180deg,#ffffff 0%,#fafaf9 100%); --v-fondo-2: rgba(255,255,255,.7);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* Anti-zoom (STICK UI SYSTEM §19.3): sin zoom por doble toque, sin reescalar el texto al girar, y los campos
+     en 16 px con el dedo (por debajo, Safari de iOS hace zoom al enfocarlos). */
+  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  @media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
   html, body { margin: 0; background: var(--fondo); color: var(--texto); font-family: var(--fuente); font-size: 14px; }
   body { min-height: 100dvh; max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 110px); }
   button { font-family: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; transition: transform 140ms; }
