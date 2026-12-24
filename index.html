@@ -16,6 +16,8 @@
   (STICK SUITE); la isla del PC (STICK SHELL, src/isla/nube.inc) mantiene esa tabla igual al archivo
   de pendientes que lee Claude Code. Una sola pagina, sin dependencias: habla con Supabase por fetch.
   Entrada: Google (regla del STICK UI SYSTEM). La llave de abajo es la publica del proyecto.
+  v4 (2026-12-23): los grupos se acomodan solos por importancia (alta, media, baja y sin marcar); ya no
+  hay botones de filtro Alta / Media / Baja. Arrastrar ordena dentro de un mismo nivel.
   v3 (2026-12-22): grupos en la nube (life.pendientes_grupos): orden, importancia (alta, media, baja)
   y borrar, iguales aqui y en la isla. Si esa tabla aun no existe, la pagina funciona como la v2.
   v2 (2026-12-21): logo, lista por grupos en una tarjeta por grupo, acciones al tocar la fila,
@@ -82,7 +84,6 @@
   .ficha .barras { margin-right: 7px; vertical-align: -1px; }
   .ficha.sel .barras { fill: color-mix(in srgb, var(--sobre-tinta) 25%, transparent); }
   .ficha.sel .barras .si { fill: var(--sobre-tinta); }
-  .importancias { margin-top: 8px; }
 
   /* --- hoja de grupos: ordenar, importancia y borrar */
   .orden { display: flex; align-items: center; gap: 4px; min-height: 52px; margin: 0 0 8px; padding: 0 4px 0 2px; border-radius: var(--v-radio); background: var(--fondo-2); border: 1px solid var(--borde); }
@@ -225,7 +226,6 @@
   </header>
   <div class="titulo"><h1>Pendientes</h1><p id="estado">&nbsp;</p></div>
   <div class="grupos" id="grupos"></div>
-  <div class="grupos importancias oculto" id="importancias" role="group" aria-label="Filtrar por importancia"></div>
   <div id="lista"></div>
   <div class="barra" id="barra">
     <form id="nuevo" autocomplete="off">
@@ -434,23 +434,35 @@ async function api(metodo, consulta, cuerpo, tabla, extra) {
   if (!r.ok) { const e = new Error((await r.text()).slice(0, 160) || 'error ' + r.status); e.estado = r.status; throw e; }
   return r.json();
 }
-const HECHOS = '\u0001', HOY = '\u0002', SIN = '\u0003', IMP = ['', '\u0004', '\u0005', '\u0006'];   // IMP: filtros alta, media, baja
+const HECHOS = '\u0001', HOY = '\u0002', SIN = '\u0003';
 const NIVELES = ['', 'alta', 'media', 'baja'], NOMBRES = ['Sin importancia', 'Alta', 'Media', 'Baja'];
-let items = [], filtro = '';   // filtro: '' todos, HECHOS, HOY, SIN, IMP[n], o el nombre de un grupo
+let items = [], filtro = '';   // filtro: '' todos, HECHOS, HOY, SIN, o el nombre de un grupo
 let nube = null;               // grupos guardados en la nube, en orden: [{ nombre, imp }]; null si la tabla aun no existe
 let abierta = '';              // id de la fila con sus acciones a la vista
 let destino = '';              // grupo del pendiente nuevo cuando se mira "Todos" u "Hoy"
 // Antes de la tabla de grupos, los creados aqui sin pendientes se recordaban en este telefono (al existir, suben).
 let mios = JSON.parse(localStorage.getItem('pend-grupos') || '[]');
-const esGrupo = f => !!f && ![HECHOS, HOY, SIN, ...IMP].includes(f);
-const nivelFiltro = () => Math.max(0, IMP.indexOf(filtro));
+const esGrupo = f => !!f && ![HECHOS, HOY, SIN].includes(f);
 const impDe = n => { const g = nube && nube.find(x => x.nombre === n); return g ? g.imp : 0; };
+const nivelDe = n => impDe(n) || 4;   // puesto por importancia: alta, media, baja y al final los que no tienen
 const abiertos = () => items.filter(x => !x.hecho);
 const cuantosHoy = () => items.filter(x => x.hoy && !x.hecho).length;
 function grupos() {
   const g = [...new Set([...(nube || []).map(x => x.nombre), ...abiertos().map(x => x.proyecto).filter(Boolean)])];
   for (const m of mios) if (!g.some(x => x.toLowerCase() === m.toLowerCase())) g.push(m);
   return g;
+}
+// Los grupos como se ven: por importancia y, dentro de cada nivel, en el orden guardado (igual que la isla).
+// `fijo` los deja quietos un momento tras tocar unas barras: si no, el grupo se iria de debajo del dedo
+// y el segundo toque le caeria a otro.
+let fijo = null, relojFijo = 0, acomodarHoja = null;
+function gruposVista() {
+  const puesto = fijo ? n => { const i = fijo.indexOf(n); return i < 0 ? fijo.length : i; } : nivelDe;
+  return grupos().map((n, i) => [n, i]).sort((a, b) => puesto(a[0]) - puesto(b[0]) || a[1] - b[1]).map(x => x[0]);
+}
+function soltarFijo() {
+  clearTimeout(relojFijo); if (!fijo) return;
+  fijo = null; pintar(); if (acomodarHoja) acomodarHoja();
 }
 function crearGrupo(nombre) {   // devuelve el nombre que queda (el existente si ya habia uno igual)
   nombre = nombre.replace(/[|\u00B7\u0000-\u001f]/g, ' ').trim().replace(/\s+/g, ' ').slice(0, 60).trim(); if (!nombre) return '';
@@ -471,6 +483,8 @@ function guardarOrden(nombres) {
 const porSubir = new Map();   // importancias tocadas que aun no suben (varios toques seguidos, un solo envio)
 let relojImp = 0;
 function cambiarImp(n) {   // ninguna -> alta -> media -> baja -> ninguna
+  if (!fijo) fijo = gruposVista();
+  clearTimeout(relojFijo); relojFijo = setTimeout(soltarFijo, 1500);
   if (!nube.some(x => x.nombre === n)) guardarOrden(grupos());   // un grupo que solo estaba en los pendientes queda guardado
   const g = nube.find(x => x.nombre === n); g.imp = (g.imp + 1) % 4; porSubir.set(n, g.imp);
   clearTimeout(relojImp); relojImp = setTimeout(subirImp, 700);
@@ -549,19 +563,25 @@ function hojaGrupos(titulo, actual, alElegir) {   // elegir un grupo (o ninguno)
     if (valor === actual) { f.classList.add('sel'); f.setAttribute('aria-current', 'true'); }
   };
   opcion('Sin grupo', '', abiertos().filter(x => !x.proyecto).length);
-  for (const g of grupos()) opcion(g, g, abiertos().filter(x => x.proyecto === g).length);
+  for (const g of gruposVista()) opcion(g, g, abiertos().filter(x => x.proyecto === g).length);
   campoHoja(h, h.bloque('Grupo nuevo'), '', 'Nombre del grupo', 'Crear', v => alElegir(crearGrupo(v)));
 }
 function hojaTexto(titulo, valor, marcador, boton, alGuardar) {
   const h = STICK.hoja(titulo); campoHoja(h, h.cuerpo, valor, marcador, boton, alGuardar).focus();
 }
 
-// --- hoja de grupos: arrastrar para ordenar, tocar las barras para la importancia, y borrar
+// --- hoja de grupos: tocar las barras para la importancia (el grupo se acomoda solo), arrastrar para
+// ordenar dentro de un mismo nivel, y borrar
 function hojaOrdenar() {
   const h = STICK.hoja('Grupos'), lista = nodo('div'); h.cuerpo.append(lista);
   const orden = () => [...lista.children].map(f => f.dataset.grupo);
-  const guardar = () => { if (orden().join('\n') === grupos().join('\n')) return; guardarOrden(orden()); pintar(); };
-  for (const n of grupos()) {
+  const guardar = () => { if (orden().join('\n') === gruposVista().join('\n')) return; guardarOrden(orden()); pintar(); };
+  acomodarHoja = () => {   // tras cambiar una importancia, cada fila a su puesto (no mientras se lleva una)
+    if (fijo || lista.querySelector('.lleva')) return;
+    for (const n of gruposVista()) { const x = [...lista.children].find(c => c.dataset.grupo === n); if (x) lista.append(x); }
+  };
+  for (const n of gruposVista()) {
+    const mismo = v => nivelDe(v.dataset.grupo) === nivelDe(n);   // solo cambia de puesto con los de su nivel
     const f = nodo('div', 'orden'); f.dataset.grupo = n;
     const asa = nodo('button', 'asa'); asa.type = 'button'; asa.innerHTML = ICO.asa; asa.setAttribute('aria-label', 'Mover ' + n + ' (flechas arriba y abajo)');
     const nom = nodo('div', 'nombre', n); nom.append(nodo('b', '', abiertos().filter(x => x.proyecto === n).length));
@@ -572,7 +592,7 @@ function hojaOrdenar() {
     bor.onclick = async () => { await borrarGrupo(n); if (grupos().length) hojaOrdenar(); };
     f.append(asa, nom, niv, bor); lista.append(f);
     asa.onkeydown = e => {
-      const v = e.key === 'ArrowUp' ? f.previousElementSibling : e.key === 'ArrowDown' ? f.nextElementSibling : null; if (!v) return;
+      const v = e.key === 'ArrowUp' ? f.previousElementSibling : e.key === 'ArrowDown' ? f.nextElementSibling : null; if (!v || !mismo(v)) return;
       e.preventDefault(); if (e.key === 'ArrowUp') f.after(v); else f.before(v); guardar();
     };
     // Arrastre: la fila sigue al dedo y cambia de puesto al pasar la mitad de la vecina. En la pagina se
@@ -580,8 +600,8 @@ function hojaOrdenar() {
     let y0 = null, ultY = 0, cuadro = 0;
     const mover = () => {
       f.style.transform = '';
-      for (let v; (v = f.previousElementSibling) && ultY - y0 < -v.offsetHeight / 2 - 4;) { const a = f.offsetTop; f.after(v); y0 -= a - f.offsetTop; }
-      for (let v; (v = f.nextElementSibling) && ultY - y0 > v.offsetHeight / 2 + 4;) { const a = f.offsetTop; f.before(v); y0 += f.offsetTop - a; }
+      for (let v; (v = f.previousElementSibling) && mismo(v) && ultY - y0 < -v.offsetHeight / 2 - 4;) { const a = f.offsetTop; f.after(v); y0 -= a - f.offsetTop; }
+      for (let v; (v = f.nextElementSibling) && mismo(v) && ultY - y0 > v.offsetHeight / 2 + 4;) { const a = f.offsetTop; f.before(v); y0 += f.offsetTop - a; }
       f.style.transform = 'translateY(' + (ultY - y0) + 'px)';
     };
     const rodar = () => {   // cerca de un borde de la hoja, la lista se desliza sola
@@ -589,11 +609,11 @@ function hojaOrdenar() {
       if (d) { h.cuerpo.scrollTop += d; y0 -= h.cuerpo.scrollTop - a; mover(); }
       cuadro = requestAnimationFrame(rodar);
     };
-    asa.onpointerdown = e => { if (e.button) return; y0 = ultY = e.clientY; f.classList.add('lleva'); cuadro = requestAnimationFrame(rodar); asa.setPointerCapture(e.pointerId); };
+    asa.onpointerdown = e => { if (e.button) return; soltarFijo(); y0 = ultY = e.clientY; f.classList.add('lleva'); cuadro = requestAnimationFrame(rodar); asa.setPointerCapture(e.pointerId); };
     asa.onpointermove = e => { if (y0 === null) return; ultY = e.clientY; mover(); };
-    asa.onpointerup = asa.onpointercancel = () => { if (y0 === null) return; y0 = null; cancelAnimationFrame(cuadro); f.style.transform = ''; f.classList.remove('lleva'); guardar(); };
+    asa.onpointerup = asa.onpointercancel = () => { if (y0 === null) return; y0 = null; cancelAnimationFrame(cuadro); f.style.transform = ''; f.classList.remove('lleva'); guardar(); acomodarHoja(); };
   }
-  h.cuerpo.append(nodo('p', 'hoja-texto', 'Arrastre de las tres l\u00EDneas para ordenar. Toque las barras para cambiar la importancia. El orden es el mismo en la isla del PC.'));
+  h.cuerpo.append(nodo('p', 'hoja-texto', 'Toque las barras para cambiar la importancia: los grupos se acomodan solos, primero alta, luego media, baja y sin marcar. Arrastre de las tres l\u00EDneas para ordenar dentro de un mismo nivel. El orden es el mismo en la isla del PC.'));
 }
 $('ver-grupos').onclick = hojaOrdenar;
 
@@ -638,28 +658,24 @@ function fila(it, conProyecto) {
   return f;
 }
 function pintar() {
-  const ab = abiertos(), gs = grupos();
+  const ab = abiertos(), gs = gruposVista();
   if (esGrupo(filtro) && !gs.includes(filtro)) filtro = '';
   if (destino && !gs.includes(destino)) destino = '';
-  // fichas de grupo
+  // fichas de grupo, en el orden de su importancia (las barras dicen cual)
   $('ver-grupos').classList.toggle('oculto', !nube || !gs.length);
-  const usados = [1, 2, 3].filter(i => gs.some(p => impDe(p) === i));
-  if (nivelFiltro() && !usados.includes(nivelFiltro())) filtro = '';
-  let g = $('importancias'); g.textContent = ''; g.classList.toggle('oculto', !usados.length);
+  const g = $('grupos'); g.textContent = '';
   const ficha = (rotulo, valor, n, imp) => {
     const b = nodo('button', 'ficha' + (filtro === valor ? ' sel' : ''), rotulo);
     if (imp) b.insertAdjacentHTML('afterbegin', barras(imp));
     if (n != null) b.appendChild(nodo('b', '', n));
-    b.onclick = () => { filtro = imp && filtro === valor ? '' : valor; abierta = ''; pintar(); };
+    b.onclick = () => { filtro = valor; abierta = ''; pintar(); };
     g.appendChild(b);
   };
-  for (const i of usados) ficha(NOMBRES[i], IMP[i], ab.filter(x => impDe(x.proyecto) === i).length, i);
-  g = $('grupos'); g.textContent = '';
   ficha('Todos', '', ab.length); ficha('Hoy', HOY, cuantosHoy());
   const mas = nodo('button', 'ficha mas', '+  Grupo');   // a la vista, sin tener que deslizar
   mas.onclick = () => hojaTexto('Grupo nuevo', '', 'Nombre del grupo', 'Crear', v => { filtro = crearGrupo(v); abierta = ''; pintar(); $('texto').focus(); });
   g.appendChild(mas);
-  for (const p of gs) ficha(p, p, ab.filter(x => x.proyecto === p).length);
+  for (const p of gs) ficha(p, p, ab.filter(x => x.proyecto === p).length, impDe(p));
   const sin = ab.filter(x => !x.proyecto).length; if (sin) ficha('Sin grupo', SIN, sin);
   ficha('Hechos', HECHOS);
   // barra para anotar
@@ -669,14 +685,14 @@ function pintar() {
   const l = $('lista'); l.textContent = '';
   l.classList.remove('varios');
   const ver = filtro === HECHOS ? items.filter(x => x.hecho).slice(0, 60)
-    : ab.filter(x => filtro === '' || (nivelFiltro() ? impDe(x.proyecto) === nivelFiltro() : false) || (filtro === HOY ? x.hoy : filtro === SIN ? !x.proyecto : x.proyecto === filtro));
+    : ab.filter(x => filtro === '' || (filtro === HOY ? x.hoy : filtro === SIN ? !x.proyecto : x.proyecto === filtro));
   if (!ver.length) {
     l.appendChild(nodo('div', 'vacio', filtro === HOY ? 'Toque un pendiente y elija Hoy para tenerlo aqu\u00ED'
       : filtro === HECHOS ? 'Nada hecho todav\u00EDa' : esGrupo(filtro) ? 'Grupo vac\u00EDo. Anote abajo su primer pendiente.' : 'Sin pendientes'));
     if (esGrupo(filtro) && nube) l.prepend(rotulo(filtro, 0, {}));
     return;
   }
-  const varios = filtro === '' || nivelFiltro() > 0;
+  const varios = filtro === '';
   const bloque = (titulo, lista, opciones) => {
     if (!lista.length) return;
     const caja = varios ? l.appendChild(nodo('div', 'grupo-col')) : l;   // en «Todos», una tarjeta por grupo (§5.5)
